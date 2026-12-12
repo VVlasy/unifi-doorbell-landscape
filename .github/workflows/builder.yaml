@@ -1,11 +1,17 @@
 name: Builder
 
-# Build the Home Assistant app image for all supported architectures and
-# publish it to GHCR (per-arch images + a multi-arch manifest). Follows the
-# official pattern: https://github.com/home-assistant/apps-example
+# Tests, then builds the Home Assistant app image for all supported
+# architectures and publishes it to GHCR (per-arch images + a multi-arch
+# manifest). Follows the official pattern:
+# https://github.com/home-assistant/apps-example
 #
-# Publishing: pushes to main (and manual dispatch) publish; pull requests
-# only build, as a smoke test.
+# Gate: the image jobs need the unit and end-to-end tests, so nothing is
+# published from a commit whose tests fail.
+#
+# Publishing: pushes to main, manual dispatch and calls from the Release
+# workflow publish; pull requests only test and build, as a smoke test.
+# Home Assistant offers an update only when config.yaml's version changes;
+# .github/workflows/release.yaml does that bump for automated releases.
 #
 # NOTE: the GHCR packages created on first publish are PRIVATE by default.
 # Make them public once (GitHub > Packages > package > Package settings >
@@ -17,21 +23,78 @@ on:
       - main
     paths:
       - "unifi_doorbell_landscape/**"
-      - ".github/workflows/builder.yaml"
+      - "tests/**"
+      - "scripts/**"
+      - ".github/workflows/**"
   pull_request:
     branches:
       - main
     paths:
       - "unifi_doorbell_landscape/**"
-      - ".github/workflows/builder.yaml"
+      - "tests/**"
+      - "scripts/**"
+      - ".github/workflows/**"
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to test, build and publish
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v6.0.3
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Install bats and PyYAML
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bats python3-yaml
+
+      - name: Run unit tests
+        run: bats --print-output-on-failure tests/unit
+
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v6.0.3
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Install bats
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bats
+
+      - name: Build images
+        run: |
+          docker build -t udl-addon:e2e unifi_doorbell_landscape
+          docker build -t udl-fakecam:e2e -f tests/e2e/fakecam/Dockerfile .
+          docker build -t udl-fakeconsole:e2e -f tests/e2e/fakeconsole/Dockerfile .
+
+      - name: Run end-to-end tests
+        env:
+          E2E_ADDON_IMAGE: udl-addon:e2e
+          E2E_FAKECAM_IMAGE: udl-fakecam:e2e
+          E2E_FAKECONSOLE_IMAGE: udl-fakeconsole:e2e
+        run: bats --print-output-on-failure tests/e2e
+
   prepare:
     name: Prepare
+    needs: [unit, e2e]
     if: github.repository_owner == 'VVlasy'
     runs-on: ubuntu-latest
     outputs:
@@ -46,6 +109,9 @@ jobs:
     steps:
       - name: Check out the repository
         uses: actions/checkout@v6.0.3
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
 
       - name: Get app information
         id: info
@@ -93,6 +159,7 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v6.0.3
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Build image

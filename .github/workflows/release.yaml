@@ -1,0 +1,114 @@
+name: Release
+
+# Ships a new add-on version to Home Assistant:
+#   1. bump    - raise the patch version in config.yaml + CHANGELOG.md, commit
+#                it on a temporary release/v<version> branch
+#   2. build   - the Builder workflow tests that commit and publishes its
+#                images to GHCR under the new version
+#   3. publish - fast-forward main to the commit. The Supervisor only sees the
+#                new version once main has it, so the images always exist
+#                before Home Assistant offers the update.
+#
+# Started by dependabot-automerge.yml after it merges a Dependabot PR that
+# changed the add-on, or by hand (Actions > Release > Run workflow).
+# If main moved while the build ran, publish fails and main is left as it
+# was; run the workflow again.
+
+on:
+  workflow_dispatch:
+    inputs:
+      note:
+        description: CHANGELOG line for this release
+        type: string
+        required: false
+        default: Maintenance release.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      sha: ${{ steps.bump.outputs.sha }}
+      branch: ${{ steps.bump.outputs.branch }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v6.0.3
+
+      - name: Bump and push the release branch
+        id: bump
+        env:
+          NOTE: ${{ inputs.note }}
+        run: |
+          set -euo pipefail
+          version="$(scripts/bump-version.sh unifi_doorbell_landscape "${NOTE:-Maintenance release.}")"
+          branch="release/v${version}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release ${version}"
+          git push origin "HEAD:refs/heads/${branch}"
+          {
+            echo "version=${version}"
+            echo "sha=$(git rev-parse HEAD)"
+            echo "branch=${branch}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release ${version} prepared on ${branch}" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Test and publish images
+    needs: bump
+    uses: ./.github/workflows/builder.yaml
+    with:
+      ref: ${{ needs.bump.outputs.sha }}
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+
+  publish:
+    name: Fast-forward main
+    needs: [bump, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@v6.0.3
+        with:
+          ref: ${{ needs.bump.outputs.sha }}
+
+      - name: Push to main and remove the release branch
+        env:
+          SHA: ${{ needs.bump.outputs.sha }}
+          BRANCH: ${{ needs.bump.outputs.branch }}
+          VERSION: ${{ needs.bump.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Not forced: rejected unless main is still the release commit's parent.
+          git push origin "${SHA}:refs/heads/main"
+          git push origin --delete "$BRANCH"
+          echo "Released ${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    name: Remove release branch after a failure
+    needs: [bump, build, publish]
+    if: failure() && needs.bump.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Delete the release branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ needs.bump.outputs.branch }}
+        run: gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${BRANCH}" || true

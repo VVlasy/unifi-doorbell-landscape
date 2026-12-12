@@ -67,3 +67,25 @@ restarts the camera's streamer with SIGTERM only — SIGKILL makes the camera
 reboot itself. Treat it as a hack, not a supported feature. Full details and
 hard-won gotchas are in the [app documentation](unifi_doorbell_landscape/DOCS.md)
 and the comment headers of the scripts.
+
+## Development
+
+Tests (also run by the Builder workflow before any image is built):
+
+```sh
+bats tests/unit   # run.sh, setup wizard, version bump, config consistency
+bats tests/e2e    # needs Docker: the real image against a fake doorbell/console
+```
+
+The end-to-end suite builds the add-on image and runs it against a fake
+doorbell (busybox + dropbear, a streamer whose rotation comes from the same
+C++ getters, and the model's `rot90.c` rebuilt for the test machine) and a fake
+UniFi console for the setup wizard. Needs `bats`, `jq`, `python3-yaml` and
+`readelf` locally.
+
+Releases: Home Assistant offers an update only when `config.yaml`'s version
+changes. The **Release** workflow (Actions > Release > Run workflow) bumps the
+patch version and CHANGELOG, tests and publishes the images, and only then
+moves `main` to the new version. Dependabot updates that change the add-on are
+merged and released this way automatically once the tests pass; major updates
+wait for review.
