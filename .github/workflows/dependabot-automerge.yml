@@ -3,8 +3,11 @@ name: Dependabot auto-merge
 # Squash-merges a Dependabot PR once every gate workflow below succeeded on its
 # head commit. Grouped major updates (branch name contains "-major") and single
 # PRs that jump a major version are left open for review.
-# Note: a merge made with GITHUB_TOKEN does not start push-triggered workflows,
-# so merging does not deploy anything by itself.
+# Builder runs the unit and end-to-end tests before it builds, so it is the
+# only gate. A merge made with GITHUB_TOKEN does not start push-triggered
+# workflows, so when the PR changed the add-on itself this workflow starts
+# Release, which bumps the version, publishes the images and only then
+# updates main (Home Assistant then offers the update).
 
 on:
   workflow_run:
@@ -65,4 +68,20 @@ jobs:
           set -euo pipefail
           gh api -X PUT "repos/$REPO/pulls/${{ steps.check.outputs.pr }}/merge" \
             -f merge_method=squash -f sha="$SHA"
+
+      - name: Release the add-on
+        if: steps.check.outputs.pr != ''
+        env:
+          PR: ${{ steps.check.outputs.pr }}
+          BASE: ${{ steps.check.outputs.base }}
+        run: |
+          set -euo pipefail
+          # GitHub Actions bumps alone do not change the image: no release.
+          files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')
+          if ! grep -q '^unifi_doorbell_landscape/' <<<"$files"; then
+            echo "PR #$PR does not touch the add-on; no release."; exit 0
+          fi
+          title=$(gh api "repos/$REPO/pulls/$PR" --jq .title)
+          gh workflow run "Release" --repo "$REPO" --ref "$BASE" \
+            -f note="Dependency update: ${title} (#${PR})."
 

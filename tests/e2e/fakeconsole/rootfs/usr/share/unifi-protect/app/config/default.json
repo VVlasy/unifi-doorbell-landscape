@@ -1,0 +1,4 @@
+{
+  "overrides": "/srv/unifi-protect/config-overrides.json",
+  "port": 7080
+}

@@ -12,8 +12,9 @@ arch:
   - amd64
   - aarch64
 # Prebuilt by .github/workflows/builder.yaml; the version above must exist as
-# a tag on this image before users can update (publish first, then push the
-# version bump — or in the same push, the workflow finishes within minutes).
+# a tag on this image before users can update. The Release workflow bumps the
+# version, publishes the images and only then updates main. A manual bump
+# pushed to main also works (the image follows within minutes).
 image: ghcr.io/vvlasy/unifi-doorbell-landscape
 init: false
 startup: application

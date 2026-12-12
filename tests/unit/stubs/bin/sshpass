@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Fake `sshpass -e ssh ... user@host CMD` for setup-wizard tests: plays the
+# UniFi console. Answers the four commands the wizard sends and fails loudly
+# on anything else.
+echo "$*" >> "$FAKE_SSH_LOG"
+[ "$1" = "-e" ] && [ "$2" = "ssh" ] || { echo "stub: expected 'sshpass -e ssh'" >&2; exit 98; }
+shift 2
+while [ "${1:-}" = "-o" ]; do shift 2; done
+target="$1"; shift
+[ -z "${FAKE_CONSOLE_DOWN:-}" ] || { echo "ssh: connect to host: Connection refused" >&2; exit 255; }
+[ "$target" = "$FAKE_CONSOLE_TARGET" ] || { echo "stub: wrong target $target" >&2; exit 255; }
+[ "${SSHPASS:-}" = "$FAKE_CONSOLE_PASS" ] || { echo "Permission denied" >&2; exit 5; }
+case "$*" in
+  "echo CONSOLE_OK") echo CONSOLE_OK ;;
+  "bash -s")
+    cat > "${FAKE_SSH_LOG}.enable-script"
+    if [ -n "${FAKE_ENABLE_FAIL:-}" ]; then echo "jq: parse error"; exit 1; fi
+    echo "${FAKE_ENABLE_OUT:-ALREADY_ENABLED /etc/unifi-protect/config.json}" ;;
+  "ls -t "*) [ -n "${FAKE_BACKUP:-}" ] && echo "/srv/unifi-protect/backups/auto-latest.zip"; true ;;
+  "cat '/srv/unifi-protect/backups/auto-latest.zip'") cat "$FAKE_BACKUP" ;;
+  *) echo "stub: unexpected command: $*" >&2; exit 99 ;;
+esac

@@ -14,8 +14,12 @@
 # ==============================================================================
 set -e
 
+# Overridable only so the unit tests can run this script outside the image.
+ROTATION_DIR="${ROTATION_DIR:-/opt/rotation}"
+OPTIONS_FILE="${OPTIONS_FILE:-/data/options.json}"
+
 HA_MODE=0
-if [ -f /data/options.json ]; then
+if [ -f "$OPTIONS_FILE" ]; then
     HA_MODE=1
     export CAMERA_IP="$(bashio::config 'camera_ip')"
     export CAMERA_SSH_PASS="$(bashio::config 'camera_password')"
@@ -57,7 +61,7 @@ fi
 # --- optional setup wizard ----------------------------------------------------
 if [ -z "${CAMERA_SSH_PASS:-}" ] && [ -n "${CONSOLE_HOST:-}" ]; then
     echo "[run] camera_password empty + console_host set -> running setup wizard"
-    WIZ_OUT="$(/opt/rotation/setup-wizard.sh)" || {
+    WIZ_OUT="$("${ROTATION_DIR}/setup-wizard.sh")" || {
         echo "[run] setup wizard FAILED - fix the issue (see log above) or fill camera_password manually."
         exit 1
     }
@@ -87,4 +91,4 @@ fi
 # Installing/starting this app IS the enable switch.
 export ROTATION_FIX_ENABLED=1
 
-exec /opt/rotation/camera-rotation-watchdog.sh
+exec "${ROTATION_DIR}/camera-rotation-watchdog.sh"
