@@ -43,7 +43,7 @@ jobs:
       branch: ${{ steps.bump.outputs.branch }}
     steps:
       - name: Check out main
-        uses: actions/checkout@v6.0.3
+        uses: actions/checkout@v7.0.1
 
       - name: Bump and push the release branch
         id: bump
@@ -83,7 +83,7 @@ jobs:
       contents: write
     steps:
       - name: Check out the release commit
-        uses: actions/checkout@v6.0.3
+        uses: actions/checkout@v7.0.1
         with:
           ref: ${{ needs.bump.outputs.sha }}
 
