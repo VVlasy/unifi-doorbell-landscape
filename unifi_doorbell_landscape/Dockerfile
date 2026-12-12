@@ -1,7 +1,7 @@
 # Home Assistant app (add-on): UniFi Doorbell Landscape
 # Since Supervisor 2026.04.0 the base image must be set explicitly (no BUILD_FROM).
 # Tag scheme is <alpine>-<release>, NOT the bare release tag.
-FROM ghcr.io/home-assistant/base:3.23-2026.05.0
+FROM ghcr.io/home-assistant/base:3.24-2026.11.1
 
 ARG BUILD_VERSION
 ARG BUILD_ARCH
